@@ -1,0 +1,42 @@
+name: probe2
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        default: "34.92.105.115"
+
+jobs:
+  p:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: ka
+        env:
+          T: ${{ github.event.inputs.target }}
+        run: |
+          python3 - <<'PY'
+          import socket, ssl, time, os, statistics
+          T = os.environ["T"]; H = "game.yflnas.cn"
+          c = ssl.create_default_context(); c.check_hostname=False; c.verify_mode=ssl.CERT_NONE
+          s = c.wrap_socket(socket.create_connection((T,443), timeout=10), server_hostname=H)
+          ms = []
+          for i in range(20):
+              t0 = time.time()
+              try:
+                  s.sendall(b"GET /yfl/v1/launcher/bootstrap HTTP/1.1\r\nHost: game.yflnas.cn\r\nConnection: keep-alive\r\n\r\n")
+                  d = b""
+                  while b"}" not in d:
+                      x = s.recv(4096)
+                      if not x: raise RuntimeError("closed")
+                      d += x
+                  v = (time.time()-t0)*1000
+                  ms.append(v)
+                  print("ka %2d %6.0fms" % (i+1, v))
+              except Exception as e:
+                  print("ka %2d ERR %s" % (i+1, str(e)[:40])); break
+              time.sleep(0.5)
+          if ms:
+              g = sorted(ms)
+              print("KA_P50=%.0fms KA_P95=%.0fms" % (statistics.median(g), g[int(len(g)*0.95)-1]))
+          PY
