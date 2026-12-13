@@ -1,0 +1,40 @@
+name: probe
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        default: "34.92.105.115"
+
+jobs:
+  p:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: measure
+        env:
+          T: ${{ github.event.inputs.target }}
+        run: |
+          python3 - <<'PY'
+          import socket, ssl, time, os, statistics
+          T = os.environ["T"]; H = "game.yflnas.cn"
+          def once():
+              t0 = time.time()
+              c = ssl.create_default_context(); c.check_hostname=False; c.verify_mode=ssl.CERT_NONE
+              s = c.wrap_socket(socket.create_connection((T,443), timeout=10), server_hostname=H)
+              s.sendall(b"GET /yfl/v1/launcher/bootstrap HTTP/1.1\r\nHost: game.yflnas.cn\r\nConnection: close\r\n\r\n")
+              d = s.recv(400); s.close()
+              return (time.time()-t0)*1000, b"200" in d.split(b"\r\n")[0]
+          ms = []
+          for i in range(20):
+              try:
+                  v, ok = once()
+                  ms.append(v)
+                  print("sample %2d %6.0fms ok=%s" % (i+1, v, ok))
+              except Exception as e:
+                  print("sample %2d ERR %s" % (i+1, str(e)[:40]))
+              time.sleep(1.5)
+          good = sorted(ms)
+          if good:
+              print("P50=%.0fms P95=%.0fms MIN=%.0fms MAX=%.0fms N=%d" % (statistics.median(good), good[int(len(good)*0.95)-1], good[0], good[-1], len(good)))
+          PY
