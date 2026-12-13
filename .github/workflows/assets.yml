@@ -1,0 +1,63 @@
+name: assets
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        default: "34.92.105.115"
+
+jobs:
+  a:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: scan
+        env:
+          T: ${{ github.event.inputs.target }}
+        run: |
+          python3 - <<'PY'
+          import socket, ssl, re, os, time
+          T = os.environ["T"]
+          HOSTS = ["tiandao.yflnas.cn", "game.yflnas.cn"]
+          PAGES = ["/", "/chat/", "/register", "/portal/"]
+          def conn(host, timeout=10):
+              c = ssl.create_default_context(); c.check_hostname=False; c.verify_mode=ssl.CERT_NONE
+              return c.wrap_socket(socket.create_connection((T,443), timeout=timeout), server_hostname=host)
+          def get(host, path, timeout=12):
+              s = conn(host, timeout)
+              s.sendall(("GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: Mozilla/5.0\r\nAccept: */*\r\nConnection: close\r\n\r\n" % (path, host)).encode())
+              d=b""
+              while True:
+                  x=s.recv(65536)
+                  if not x: break
+                  d+=x
+                  if len(d)>4_000_000: break
+              s.close()
+              head,_,body = d.partition(b"\r\n\r\n")
+              return head.decode("latin-1"), body
+          pat = re.compile(r"/[A-Za-z0-9_\-./]+\.(?:js|css|png|jpe?g|webp|gif|woff2?|ttf|otf|svg|wasm|mp4|webm|mp3|json)")
+          found = {}
+          for host in HOSTS:
+              for page in PAGES:
+                  try:
+                      head, body = get(host, page)
+                      st = head.split("\r\n")[0]
+                      print("PAGE %-18s %-10s %-24s %d bytes" % (host, page, st, len(body)))
+                      html = body.decode("utf-8","ignore")
+                      for a in pat.findall(html):
+                          found.setdefault(a, host)
+                  except Exception as e:
+                      print("PAGE %-18s %-10s ERR %s" % (host, page, str(e)[:40]))
+          print("=== assets: %d ===" % len(found))
+          rows = []
+          for path, host in list(found.items())[:60]:
+              try:
+                  head, body = get(host, path)
+                  code = head.split("\r\n")[0].split(" ")[1] if " " in head else "?"
+                  rows.append((len(body), path, host, code))
+              except Exception as e:
+                  rows.append((-1, path, host, "ERR"))
+          rows.sort(reverse=True)
+          for size, path, host, code in rows[:25]:
+              print("%9d  %-4s %-18s %s" % (size, code, host, path[:70]))
+          PY
