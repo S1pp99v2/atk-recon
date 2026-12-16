@@ -1,0 +1,50 @@
+name: t4probe
+
+on:
+  workflow_dispatch:
+
+jobs:
+  p:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: probe
+        run: |
+          python3 - <<'PY'
+          import socket, time
+          IP = "43.248.188.181"
+          print("=== TCP ===")
+          for port in (80, 443, 8080, 8090, 9341, 19214, 19213):
+              t0 = time.time()
+              try:
+                  socket.create_connection((IP, port), timeout=5).close()
+                  print("port %-6d OPEN %.0fms" % (port, (time.time()-t0)*1000))
+              except Exception:
+                  print("port %-6d closed" % port)
+          def get(port, path, timeout=8):
+              s = socket.create_connection((IP, port), timeout=timeout)
+              s.sendall(("GET %s HTTP/1.1\r\nHost: %s:%d\r\nUser-Agent: Mozilla/5.0\r\nConnection: close\r\n\r\n" % (path, IP, port)).encode())
+              d=b""
+              while True:
+                  x=s.recv(65536)
+                  if not x: break
+                  d+=x
+              s.close()
+              return d
+          print("=== 19214 ===")
+          for path in ("/", "/portal/", "/portal/api/launcher-target", "/portal/api/status", "/portal/api/health", "/portal/api/profile", "/portal/api/user", "/portal/api/login", "/portal/api/shop", "/portal/api/notice", "/portal/api/version", "/portal/api/manifest", "/portal/api/session", "/portal/api/auth", "/portal/api/game", "/portal/api/item", "/portal/api/order"):
+              try:
+                  d = get(19214, path)
+                  head,_,body = d.partition(b"\r\n\r\n")
+                  print("%-32s %-24s %6dB %s" % (path, head.split(b"\r\n")[0].decode("latin-1")[:22], len(body), body[:70].decode("utf-8","ignore").replace("\n"," ")))
+              except Exception as e:
+                  print("%-32s ERR %s" % (path, str(e)[:40]))
+          print("=== 8090 ===")
+          for path in ("/", "/site/index.html", "/site/img/qiandao_poster_big.jpg", "/api/", "/site/api/"):
+              try:
+                  d = get(8090, path)
+                  head,_,body = d.partition(b"\r\n\r\n")
+                  print("%-32s %-24s %6dB" % (path, head.split(b"\r\n")[0].decode("latin-1")[:22], len(body)))
+              except Exception as e:
+                  print("%-32s ERR %s" % (path, str(e)[:40]))
+          PY
